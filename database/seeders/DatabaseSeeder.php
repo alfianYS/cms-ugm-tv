@@ -5,21 +5,30 @@ namespace Database\Seeders;
 use App\Models\User;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
+use Spatie\Permission\Models\Role;
 
 class DatabaseSeeder extends Seeder
 {
     use WithoutModelEvents;
 
-    /**
-     * Seed the application's database.
-     */
     public function run(): void
     {
-        // User::factory(10)->create();
+        foreach (['pengaju', 'approver', 'operator', 'admin'] as $roleName) {
+            Role::findOrCreate($roleName, 'web');
+        }
 
-        User::factory()->create([
-            'name' => 'Test User',
-            'email' => 'test@example.com',
-        ]);
+        foreach ([
+            'pengaju' => 'Pengaju Demo',
+            'approver' => 'Approver Demo',
+            'operator' => 'Operator Demo',
+            'admin' => 'Admin Demo',
+        ] as $roleName => $name) {
+            $user = User::updateOrCreate(
+                ['email' => $roleName.'@example.com'],
+                ['name' => $name, 'password' => 'password', 'is_active' => true],
+            );
+
+            $user->syncRoles([$roleName]);
+        }
     }
 }
