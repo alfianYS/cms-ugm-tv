@@ -15,6 +15,7 @@ class ScreenForm
             TextInput::make('name')->label('Nama layar')->required()->maxLength(255),
             TextInput::make('xibo_display_id')->label('ID display Xibo')->maxLength(255),
             TextInput::make('xibo_display_group_id')->label('ID grup display Xibo')->maxLength(255),
+            TextInput::make('xibo_resolution_id')->label('ID resolusi Xibo')->maxLength(255),
             TextInput::make('location')->label('Lokasi')->maxLength(255),
             TextInput::make('resolution_width')->label('Lebar resolusi')->numeric()->minValue(1),
             TextInput::make('resolution_height')->label('Tinggi resolusi')->numeric()->minValue(1),

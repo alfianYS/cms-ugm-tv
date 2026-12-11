@@ -31,14 +31,15 @@ class PublishScheduleJob implements ShouldQueue
     public function handle(SignagePublisher $publisher): void
     {
         $schedule = Schedule::query()->with('contentRequest')->findOrFail($this->scheduleId);
-        if ($schedule->sync_status === SyncStatus::Cancelled || $schedule->sync_status === SyncStatus::Synced) {
+        if (in_array($schedule->sync_status, [SyncStatus::Cancelled, SyncStatus::Synced], true)) {
             return;
         }
 
         try {
-            if ($schedule->xibo_media_id === null) {
-                $media = $schedule->contentRequest->mediaAssets()->firstOrFail();
-                $schedule->forceFill(['xibo_media_id' => 'fake-media-'.$media->getKey()])->save();
+            $schedule->loadMissing(['contentRequest.mediaAssets', 'screen']);
+            $asset = $schedule->contentRequest->mediaAssets->firstOrFail();
+            if (! $schedule->xibo_media_id) {
+                $schedule->forceFill(['xibo_media_id' => $publisher->uploadMedia($asset)])->save();
             }
             $result = $publisher->publish($schedule);
             $schedule->forceFill([
@@ -54,7 +55,7 @@ class PublishScheduleJob implements ShouldQueue
             app(ContentWorkflowService::class)->transition($schedule->contentRequest, ContentStatus::Published, $actor);
             activity()->performedOn($schedule)->causedBy($actor)->withProperties([
                 'sync_status' => SyncStatus::Synced->value,
-                'playback_validated' => false,
+                'playback_validated' => config('signage.driver') === 'fake' ? false : null,
                 'driver' => config('signage.driver'),
             ])->log('Schedule published');
         } catch (Throwable $exception) {
@@ -75,7 +76,6 @@ class PublishScheduleJob implements ShouldQueue
         if (! $schedule || $schedule->sync_status === SyncStatus::Cancelled) {
             return;
         }
-
         $schedule->forceFill([
             'sync_status' => SyncStatus::Failed,
             'last_error' => $exception?->getMessage() ?? 'Publication failed.',
