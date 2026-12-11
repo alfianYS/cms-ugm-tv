@@ -1,16 +1,44 @@
-# Xibo integration
+# Integrasi Xibo CMS release-4.5.6
 
-This adapter targets the Xibo CMS release-4.5.6 API definition stored at `docs/xibo-swagger.json`. API traffic uses only REST; the application never connects to Xibo's MySQL database.
+Integrasi ditargetkan untuk Xibo CMS release-4.5.6; definisi API yang disimpan di `docs/xibo-swagger.json` berlabel API 4.5. Selalu cocokkan ulang dengan Swagger instance aktual sebelum produksi. CMS UGM TV berkomunikasi melalui REST API saja; aplikasi tidak boleh tersambung langsung ke MySQL milik Xibo.
 
-Set `SIGNAGE_DRIVER=xibo`, `XIBO_BASE_URL` to the Xibo origin (for example `http://localhost:8081`), and provide `XIBO_CLIENT_ID` and `XIBO_CLIENT_SECRET` locally. Secrets must not be committed. `XiboClient` requests the documented OAuth client-credentials token at `/api/authorize/access_token`, caches it before its one-hour expiry, and sends API requests below `/api` with a Bearer token.
+## Topologi jaringan
 
-Verified API operations and payloads from the bundled Swagger:
+Jalankan Xibo melalui stack resmi `xibo-docker` yang terpisah. CMS Compose menggunakan Docker network eksternal `signage-net`; buat sekali dengan `docker network create signage-net`. Sambungkan layanan Xibo CMS web ke network tersebut atau gunakan URL host yang dapat dijangkau container CMS. Dari container, `localhost` menunjuk ke container itu sendiri: gunakan nama layanan pada network bersama (contoh `http://cms-web`) atau konfigurasi host yang benar. Contoh URL browser `http://localhost:8081` hanya sesuai bila port host Xibo dipetakan ke 8081; jangan asumsikan URL tersebut valid dari container aplikasi.
 
-- `GET /api/display` and `GET /api/displaygroup` list displays/groups.
-- `POST /api/library` multipart upload uses the required `files` field and optional `name`; response `mediaId` is retained.
-- `POST /api/layout/fullscreen` uses `id` (media ID), `type=media`, optional `resolutionId`, and `layoutDuration`.
-- `POST /api/schedule` uses required `eventTypeId`, `displayOrder`, `isPriority`, `displayGroupIds[]`, `fromDt`; layout campaign, `toDt`, `dayPartId`, and `syncTimezone` are also sent.
-- `DELETE /api/schedule/{eventId}` and `DELETE /api/layout/{layoutId}` withdraw owned objects; media is retained.
-- `GET /api/schedule` is used by `xibo:reconcile`, which reports discrepancies only and never deletes objects.
+Queue worker dan aplikasi perlu akses jaringan ke Xibo. Jangan buka database Xibo ke CMS. Port Xibo/player ditentukan oleh konfigurasi stack resmi dan lingkungan operator.
 
-Before a production deployment, run `php artisan xibo:reconcile` against the configured CMS. Test fixtures use Laravel `Http::fake()` and do not require access to a live Xibo instance. Physical playback requires a separately provisioned Xibo Player and is not inferred from API success.
+## Aplikasi OAuth
+
+Di Xibo CMS, buat OAuth client/service application yang diizinkan untuk operasi API yang diperlukan oleh operator. Gunakan client credentials, salin Client ID dan Client Secret ke `.env` lokal sebagai `XIBO_CLIENT_ID` dan `XIBO_CLIENT_SECRET`, dan jangan simpan nilainya di repository, tiket, output, maupun log. Pilih hak minimum untuk membaca display/display group, mengunggah library media, membuat layout/schedule, dan menghapus event/layout yang dibuat aplikasi. Konfirmasi nama/scope grant dan permission terhadap instalasi aktual; kebijakan akses dapat berbeda menurut deployment.
+
+Atur:
+
+```dotenv
+SIGNAGE_DRIVER=xibo
+XIBO_BASE_URL=http://cms-web
+XIBO_CLIENT_ID=isi-lokal
+XIBO_CLIENT_SECRET=isi-lokal
+XIBO_TIMEOUT=30
+```
+
+`XiboClient` menggunakan endpoint dokumentasi `/api/authorize/access_token` dengan `client_credentials`, menyimpan token cache sampai sebelum expiry, dan mengirim Bearer token. Xibo menerbitkan ulang token saat perlu.
+
+## Operasi API yang digunakan
+
+Payload harus tetap merujuk pada `docs/xibo-swagger.json` dan diverifikasi terhadap Swagger instance aktual:
+
+- `GET /api/display` dan `GET /api/displaygroup` untuk layar/grup.
+- `POST /api/library` multipart dengan field `files` dan opsional `name`; ID media dicatat.
+- `POST /api/layout/fullscreen` membuat layout; media ID, tipe, resolusi bila tersedia, dan durasi gambar dipakai.
+- `POST /api/schedule` mengatur event ke display group dengan field yang diwajibkan API, termasuk jenis event, urutan, prioritas, grup, serta rentang waktunya.
+- `DELETE /api/schedule/{eventId}` dan `DELETE /api/layout/{layoutId}` menarik objek yang dimiliki jadwal aplikasi. Media library tidak dihapus otomatis.
+- `GET /api/schedule` dipakai oleh `php artisan xibo:reconcile`; perintah hanya melaporkan ketidaksesuaian/objek yatim, tidak menghapus otomatis.
+
+Publikasi dibuat idempoten dengan menyimpan ID remote setelah setiap tahap sehingga retry melanjutkan objek parsial. Jangan hapus objek Xibo di luar alur unpublish terotorisasi.
+
+## Verifikasi dan batas pratinjau
+
+Gunakan terlebih dahulu `SIGNAGE_DRIVER=fake` untuk demo alur aplikasi. Untuk integrasi nyata, sinkronkan layar, uji token, terbitkan satu konten non-produksi, lalu periksa media, layout, dan schedule pada antarmuka Xibo. Jalankan `php artisan xibo:reconcile` sebelum/sesudah pengujian.
+
+Keberhasilan API atau status `published` hanya membuktikan proses pengiriman berhasil; bukan bukti media sedang diputar atau terlihat pada display. Pratinjau di CMS bergantung pada akses media melalui aplikasi dan tidak memvalidasi rendering/player Xibo. Verifikasi fisik memerlukan Xibo Player/display yang dapat diakses; jika tidak tersedia, catat keterbatasan ini pada berita acara handover. `Http::fake()` menguji kontrak adapter tetapi bukan integrasi live.
