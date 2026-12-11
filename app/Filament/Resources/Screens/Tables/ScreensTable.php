@@ -26,13 +26,14 @@ class ScreensTable
                     if (! $state) {
                         return 'Belum disinkronkan';
                     }
+
                     try {
                         $display = app(SignagePublisher::class)->listDisplays();
                         $item = collect($display)->firstWhere('display_id', (string) $state);
 
-                        return $item === null ? 'Tidak ditemukan' : (($item['online'] ?? null) ? 'Online' : 'Offline');
+                        return $item === null ? 'Display tidak ditemukan di Xibo' : (($item['online'] ?? null) ? 'Online' : 'Offline');
                     } catch (\Throwable) {
-                        return 'Status tidak tersedia';
+                        return 'Gagal mengambil status dari Xibo';
                     }
                 }),
             ])
