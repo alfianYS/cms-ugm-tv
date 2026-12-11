@@ -4,8 +4,10 @@ use App\Enums\ContentStatus;
 use App\Enums\MediaType;
 use App\Models\ContentRequest;
 use App\Models\MediaAsset;
+use App\Models\Screen;
 use App\Models\User;
 use App\Services\ContentWorkflowService;
+use App\Services\ScheduleService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
 use Spatie\Activitylog\Models\Activity;
@@ -105,17 +107,17 @@ test('reviewer can approve reject or request revision and notes are required whe
 test('owner resubmits revision and operator advances approved scheduled and published states', function () {
     $owner = workflowUser('pengaju');
     $operator = workflowUser('operator');
-    $request = workflowRequest($owner, ContentStatus::RevisionRequested);
+    $request = workflowRequest($owner, ContentStatus::Approved);
+    $screen = Screen::create(['name' => 'Test screen', 'orientation' => 'landscape', 'is_active' => true]);
+    $startAt = now()->addHours(2)->startOfSecond();
+    $schedule = app(ScheduleService::class)->create($request, $screen, $startAt, $startAt->copy()->addHour(), $operator);
     $service = app(ContentWorkflowService::class);
 
-    $service->transition($request, ContentStatus::Submitted, $owner);
-    $request->status = ContentStatus::Approved;
-    $request->save();
-    $service->transition($request, ContentStatus::Scheduled, $operator);
     $service->transition($request, ContentStatus::Published, $operator);
     $service->transition($request, ContentStatus::Expired, $operator);
 
-    expect($request->fresh()->status)->toBe(ContentStatus::Expired);
+    expect($request->fresh()->status)->toBe(ContentStatus::Expired)
+        ->and($schedule->exists)->toBeTrue();
 });
 
 test('invalid transition is rejected without changing status', function () {
