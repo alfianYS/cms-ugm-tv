@@ -22,6 +22,14 @@ class ContentWorkflowService
                 $locked->reviewed_by = $actor->getKey();
             } elseif ($from === ContentStatus::UnderReview && $to === ContentStatus::Submitted) {
                 $locked->reviewed_by = null;
+            } elseif (in_array($to, [ContentStatus::Approved, ContentStatus::Rejected, ContentStatus::RevisionRequested], true)) {
+                $locked->reviewed_by = null;
+            }
+
+            if ($to === ContentStatus::RevisionRequested) {
+                $locked->revision_requested_at = now();
+            } elseif ($from === ContentStatus::RevisionRequested && $to === ContentStatus::Submitted) {
+                $locked->revision_requested_at = null;
             }
 
             $locked->status = $to;
