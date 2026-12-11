@@ -60,6 +60,11 @@ class ContentWorkflowService
         $valid = match ([$from, $to]) {
             [ContentStatus::Draft, ContentStatus::Submitted],
             [ContentStatus::RevisionRequested, ContentStatus::Submitted] => $owner && $role('pengaju'),
+            [ContentStatus::Draft, ContentStatus::Cancelled],
+            [ContentStatus::Submitted, ContentStatus::Cancelled],
+            [ContentStatus::UnderReview, ContentStatus::Cancelled],
+            [ContentStatus::RevisionRequested, ContentStatus::Cancelled],
+            [ContentStatus::Approved, ContentStatus::Cancelled] => $owner && $role('pengaju'),
             [ContentStatus::Submitted, ContentStatus::UnderReview] => $role('approver') && ! $owner,
             [ContentStatus::UnderReview, ContentStatus::Submitted] => ($request->reviewed_by === $actor->getKey() && $role('approver')) || $role('admin'),
             [ContentStatus::UnderReview, ContentStatus::Approved] => $request->reviewed_by === $actor->getKey() && $role('approver') && ! $owner,
