@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Schedule extends Model
 {
-    protected $fillable = ['content_request_id', 'screen_id', 'start_at', 'end_at', 'created_by', 'sync_status', 'sync_attempts', 'last_error', 'xibo_layout_id', 'xibo_event_id', 'published_at'];
+    protected $fillable = ['content_request_id', 'screen_id', 'start_at', 'end_at', 'created_by', 'sync_status', 'sync_attempts', 'last_error', 'xibo_media_id', 'xibo_layout_id', 'xibo_event_id', 'published_at'];
 
     protected function casts(): array
     {
