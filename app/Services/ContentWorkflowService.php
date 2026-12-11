@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\ContentStatus;
 use App\Enums\Decision;
+use App\Events\ContentStatusChanged;
 use App\Models\ContentRequest;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -11,12 +12,17 @@ use Illuminate\Validation\ValidationException;
 
 class ContentWorkflowService
 {
-    public function transition(ContentRequest $request, ContentStatus $to, User $actor, ?string $note = null): ContentRequest
+    public function transition(ContentRequest $request, ContentStatus $to, ?User $actor = null, ?string $note = null): ContentRequest
     {
         return DB::transaction(function () use ($request, $to, $actor, $note) {
             $locked = ContentRequest::query()->lockForUpdate()->findOrFail($request->getKey());
             $from = $locked->status;
-            $this->assertAllowed($locked, $to, $actor, $note);
+            $systemClosure = $from === ContentStatus::RevisionRequested && $to === ContentStatus::Cancelled && $actor === null;
+            $actor ??= $systemClosure ? $locked->requester : null;
+            if (! $actor instanceof User) {
+                throw ValidationException::withMessages(['status' => 'Aktor wajib ditentukan untuk transisi ini.']);
+            }
+            $this->assertAllowed($locked, $to, $actor, $note, $systemClosure);
 
             if ($to === ContentStatus::UnderReview) {
                 $locked->reviewed_by = $actor->getKey();
@@ -50,53 +56,55 @@ class ContentWorkflowService
                 ]);
             }
 
-            activity()
-                ->performedOn($locked)
-                ->causedBy($actor)
-                ->withProperties(['old_status' => $from->value, 'new_status' => $to->value, 'note' => $note])
-                ->log('Content status changed');
+            activity()->performedOn($locked)->causedBy($systemClosure ? null : $actor)->withProperties([
+                'old_status' => $from->value, 'new_status' => $to->value, 'note' => $note,
+                'actor_type' => $systemClosure ? 'system' : 'user',
+            ])->log('Content status changed');
+            event(new ContentStatusChanged($locked->fresh(), $from->value, $to->value, $actor));
 
             return $locked->refresh();
         });
     }
 
-    private function assertAllowed(ContentRequest $request, ContentStatus $to, User $actor, ?string $note): void
+    private function assertAllowed(ContentRequest $request, ContentStatus $to, User $actor, ?string $note, bool $systemClosure = false): void
     {
         $from = $request->status;
         $owner = (int) $request->user_id === (int) $actor->getKey();
         $role = fn (string $name): bool => $actor->hasRole($name);
-        $valid = match ([$from, $to]) {
-            [ContentStatus::Draft, ContentStatus::Submitted],
-            [ContentStatus::RevisionRequested, ContentStatus::Submitted] => $owner && $role('pengaju'),
-            [ContentStatus::Draft, ContentStatus::Cancelled],
-            [ContentStatus::Submitted, ContentStatus::Cancelled],
-            [ContentStatus::UnderReview, ContentStatus::Cancelled],
-            [ContentStatus::RevisionRequested, ContentStatus::Cancelled],
-            [ContentStatus::Approved, ContentStatus::Cancelled] => $owner && $role('pengaju'),
-            [ContentStatus::Submitted, ContentStatus::UnderReview] => $role('approver') && ! $owner,
-            [ContentStatus::UnderReview, ContentStatus::Submitted] => ($request->reviewed_by === $actor->getKey() && $role('approver')) || $role('admin'),
-            [ContentStatus::UnderReview, ContentStatus::Approved] => $request->reviewed_by === $actor->getKey() && $role('approver') && ! $owner,
-            [ContentStatus::UnderReview, ContentStatus::Rejected],
-            [ContentStatus::UnderReview, ContentStatus::RevisionRequested] => $request->reviewed_by === $actor->getKey() && $role('approver') && ! $owner && filled($note),
-            [ContentStatus::Approved, ContentStatus::Scheduled],
-            [ContentStatus::Expired, ContentStatus::Scheduled] => $role('operator'),
-            [ContentStatus::Scheduled, ContentStatus::Published] => $role('operator'),
-            [ContentStatus::Published, ContentStatus::Expired] => $role('operator') || $role('admin'),
-            [ContentStatus::Scheduled, ContentStatus::Approved],
-            [ContentStatus::Published, ContentStatus::Approved] => $role('operator'),
-            default => false,
-        };
+        $valid = $systemClosure
+            || match ([$from, $to]) {
+                [ContentStatus::Draft, ContentStatus::Submitted],
+                [ContentStatus::RevisionRequested, ContentStatus::Submitted] => $owner && $role('pengaju'),
+                [ContentStatus::Draft, ContentStatus::Cancelled],
+                [ContentStatus::Submitted, ContentStatus::Cancelled],
+                [ContentStatus::UnderReview, ContentStatus::Cancelled],
+                [ContentStatus::Approved, ContentStatus::Cancelled] => $owner && $role('pengaju'),
+                [ContentStatus::RevisionRequested, ContentStatus::Cancelled] => $systemClosure,
+                [ContentStatus::Submitted, ContentStatus::UnderReview] => $role('approver') && ! $owner,
+                [ContentStatus::UnderReview, ContentStatus::Submitted] => ($request->reviewed_by === $actor->getKey() && $role('approver')) || $role('admin'),
+                [ContentStatus::UnderReview, ContentStatus::Approved] => $request->reviewed_by === $actor->getKey() && $role('approver') && ! $owner,
+                [ContentStatus::UnderReview, ContentStatus::Rejected],
+                [ContentStatus::UnderReview, ContentStatus::RevisionRequested] => $request->reviewed_by === $actor->getKey() && $role('approver') && ! $owner && filled($note),
+                [ContentStatus::Approved, ContentStatus::Scheduled],
+                [ContentStatus::Expired, ContentStatus::Scheduled] => $role('operator'),
+                [ContentStatus::Scheduled, ContentStatus::Published] => $role('operator'),
+                [ContentStatus::Published, ContentStatus::Expired] => $role('operator') || $role('admin'),
+                [ContentStatus::Scheduled, ContentStatus::Approved],
+                [ContentStatus::Published, ContentStatus::Approved] => $role('operator'),
+                [ContentStatus::Approved, ContentStatus::UnderReview],
+                [ContentStatus::Scheduled, ContentStatus::UnderReview],
+                [ContentStatus::Published, ContentStatus::UnderReview] => $owner && $role('pengaju'),
+                default => false,
+            };
 
         if (! $valid) {
             throw ValidationException::withMessages(['status' => 'Transisi status tidak diizinkan.']);
         }
-
         if ($to === ContentStatus::Submitted && $from === ContentStatus::Draft && (! filled($request->title) || ! $request->mediaAssets()->exists())) {
             throw ValidationException::withMessages(['status' => 'Permintaan harus memiliki judul dan satu media sebelum dikirim.']);
         }
-
-        if ($to === ContentStatus::Rejected && blank($note)) {
-            throw ValidationException::withMessages(['note' => 'Alasan wajib diisi.']);
+        if (in_array($to, [ContentStatus::Rejected, ContentStatus::RevisionRequested], true) && blank($note)) {
+            throw ValidationException::withMessages(['note' => 'Alasan atau catatan wajib diisi.']);
         }
     }
 }

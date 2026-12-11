@@ -1,5 +1,6 @@
 <?php
 
+use App\Jobs\CloseStaleRevisionJob;
 use App\Jobs\ExpireContentJob;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -10,3 +11,4 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::job(new ExpireContentJob)->everyMinute()->withoutOverlapping();
+Schedule::job(new CloseStaleRevisionJob)->daily()->withoutOverlapping();
