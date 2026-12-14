@@ -4,7 +4,7 @@ namespace App\Filament\Resources\Screens\Schemas;
 
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
-use Filament\Schemas\Components\Toggle;
+use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Schema;
 
 class ScreenForm
