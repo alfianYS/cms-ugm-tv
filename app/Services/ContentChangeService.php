@@ -33,7 +33,7 @@ class ContentChangeService
                 $schedule->save();
                 activity()->performedOn($schedule)->causedBy($actor)->withProperties(['previous_sync_status' => $wasSynced ? 'synced' : 'pending', 'sync_status' => 'cancelled'])->log('Schedule retracted for content change');
             }
-            $updated = app(ContentWorkflowService::class)->transition($locked, ContentStatus::UnderReview, $actor, 'Perubahan konten diajukan untuk ditinjau');
+            $updated = app(ContentWorkflowService::class)->transition($locked, ContentStatus::Submitted, $actor, 'Perubahan konten diajukan untuk ditinjau');
             activity()->performedOn($updated)->causedBy($actor)->withProperties(['old_values' => $old, 'new_values' => $allowed])->log('Post-approval content change submitted');
 
             return $updated;

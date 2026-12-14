@@ -26,7 +26,7 @@ class ContentWorkflowService
 
             if ($to === ContentStatus::UnderReview) {
                 $locked->reviewed_by = $actor->getKey();
-            } elseif ($from === ContentStatus::UnderReview && $to === ContentStatus::Submitted) {
+            } elseif ($to === ContentStatus::Submitted) {
                 $locked->reviewed_by = null;
             } elseif (in_array($to, [ContentStatus::Approved, ContentStatus::Rejected, ContentStatus::RevisionRequested], true)) {
                 $locked->reviewed_by = null;
@@ -75,6 +75,9 @@ class ContentWorkflowService
             || match ([$from, $to]) {
                 [ContentStatus::Draft, ContentStatus::Submitted],
                 [ContentStatus::RevisionRequested, ContentStatus::Submitted] => $owner && $role('pengaju'),
+                [ContentStatus::Approved, ContentStatus::Submitted],
+                [ContentStatus::Scheduled, ContentStatus::Submitted],
+                [ContentStatus::Published, ContentStatus::Submitted] => $owner && $role('pengaju'),
                 [ContentStatus::Draft, ContentStatus::Cancelled],
                 [ContentStatus::Submitted, ContentStatus::Cancelled],
                 [ContentStatus::UnderReview, ContentStatus::Cancelled],

@@ -63,21 +63,32 @@ function phaseNineRequest(User $owner, ContentStatus $status): ContentRequest
     return $request;
 }
 
-test('owner content change returns an approved request to review, retracts active schedule and audits changes', function () {
+test('owner content change returns an approved request to submitted for a fresh review, retracts schedule and audits changes', function () {
     $owner = phaseNineUser('pengaju');
     $operator = phaseNineUser('operator');
+    $approver = phaseNineUser('approver');
+    $newApprover = phaseNineUser('approver');
     $request = phaseNineRequest($owner, ContentStatus::Approved);
+    $request->forceFill(['reviewed_by' => $approver->id])->save();
     $screen = Screen::create(['name' => 'Main', 'orientation' => 'landscape', 'is_active' => true]);
     $schedule = app(ScheduleService::class)->create($request, $screen, Carbon::parse('2027-01-02 13:00:00'), Carbon::parse('2027-01-02 14:00:00'), $operator);
     Event::fake();
 
     app(ContentChangeService::class)->update($request, $owner, ['title' => 'Revised title', 'requested_end_at' => Carbon::parse('2027-01-04 12:00:00')]);
 
-    expect($request->fresh()->status)->toBe(ContentStatus::UnderReview)
+    expect($request->fresh()->status)->toBe(ContentStatus::Submitted)
+        ->and($request->fresh()->reviewed_by)->toBeNull()
         ->and($request->fresh()->title)->toBe('Revised title')
         ->and($schedule->fresh()->sync_status)->toBe(SyncStatus::Cancelled);
     Event::assertDispatched(ContentStatusChanged::class);
     expect(Activity::query()->where('subject_type', ContentRequest::class)->where('subject_id', $request->id)->where('description', 'Post-approval content change submitted')->exists())->toBeTrue();
+
+    app(ContentWorkflowService::class)->transition($request, ContentStatus::UnderReview, $newApprover);
+    expect($request->fresh()->status)->toBe(ContentStatus::UnderReview)
+        ->and((int) $request->fresh()->reviewed_by)->toBe((int) $newApprover->id);
+    app(ContentWorkflowService::class)->transition($request, ContentStatus::Approved, $newApprover);
+    expect($request->fresh()->status)->toBe(ContentStatus::Approved)
+        ->and($request->approvals()->count())->toBe(1);
 });
 
 test('content changes are refused for non-owner and unchanged state is preserved', function () {
